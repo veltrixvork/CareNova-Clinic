@@ -6,7 +6,6 @@ import psycopg2
 import os
 import re
 
-
 load_dotenv()
 
 app = Flask(__name__)
@@ -21,6 +20,37 @@ def get_db_connection():
         host=os.getenv("DB_HOST"),
         port=os.getenv("DB_PORT")
     )
+
+
+def create_tables(connection):
+    cursor = connection.cursor()
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS appointments (
+            appointment_id SERIAL PRIMARY KEY,
+            patient_name VARCHAR(100) NOT NULL,
+            phone VARCHAR(20) NOT NULL,
+            email VARCHAR(120) NOT NULL,
+            service VARCHAR(100) NOT NULL,
+            appointment_date DATE NOT NULL,
+            message TEXT,
+            status VARCHAR(20) DEFAULT 'Pending',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS contact_messages (
+            message_id SERIAL PRIMARY KEY,
+            name VARCHAR(100) NOT NULL,
+            email VARCHAR(120) NOT NULL,
+            message TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    connection.commit()
+    cursor.close()
 
 
 @app.route("/", methods=["GET"])
@@ -76,8 +106,13 @@ def create_appointment():
             "message": "Invalid appointment date."
         }), 400
 
+    connection = None
+
     try:
         connection = get_db_connection()
+
+        create_tables(connection)
+
         cursor = connection.cursor()
 
         cursor.execute("""
@@ -95,10 +130,9 @@ def create_appointment():
         ))
 
         appointment_id = cursor.fetchone()[0]
-        connection.commit()
 
+        connection.commit()
         cursor.close()
-        connection.close()
 
         return jsonify({
             "success": True,
@@ -106,20 +140,25 @@ def create_appointment():
             "appointment_id": appointment_id
         }), 201
 
-    except Exception as e:
+    except Exception:
         app.logger.exception("Appointment database error")
-        if 'connection' in locals():
+
+        if connection:
             connection.rollback()
-            connection.close()
 
         return jsonify({
             "success": False,
             "message": "Unable to save appointment. Please try again."
         }), 500
 
+    finally:
+        if connection:
+            connection.close()
+
+
 @app.route("/api/contact", methods=["POST"])
 def contact():
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
 
     name = data.get("name")
     email = data.get("email")
@@ -131,29 +170,46 @@ def contact():
             "message": "All fields are required."
         }), 400
 
-    conn = get_db_connection()
-    cursor = conn.cursor()
+    connection = None
 
-    cursor.execute(
-        """
-        INSERT INTO contact_messages (name, email, message)
-        VALUES (%s, %s, %s)
-        RETURNING message_id
-        """,
-        (name, email, message)
-    )
+    try:
+        connection = get_db_connection()
 
-    message_id = cursor.fetchone()[0]
+        create_tables(connection)
 
-    conn.commit()
-    cursor.close()
-    conn.close()
+        cursor = connection.cursor()
 
-    return jsonify({
-        "success": True,
-        "message": "Your message has been sent successfully!",
-        "message_id": message_id
-    }), 201
+        cursor.execute("""
+            INSERT INTO contact_messages (name, email, message)
+            VALUES (%s, %s, %s)
+            RETURNING message_id
+        """, (name, email, message))
+
+        message_id = cursor.fetchone()[0]
+
+        connection.commit()
+        cursor.close()
+
+        return jsonify({
+            "success": True,
+            "message": "Your message has been sent successfully!",
+            "message_id": message_id
+        }), 201
+
+    except Exception:
+        app.logger.exception("Contact database error")
+
+        if connection:
+            connection.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": "Unable to send message. Please try again."
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()
 
 
 if __name__ == "__main__":
