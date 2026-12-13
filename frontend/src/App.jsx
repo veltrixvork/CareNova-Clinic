@@ -47,7 +47,7 @@ function App() {
     };
 
     try {
-      const response = await fetch("http://127.0.0.1:5000/api/appointments", {
+      const response = await fetch("https://carenova-backend-fblu.onrender.com/api/appointments", {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -89,7 +89,7 @@ function App() {
     };
 
     try {
-      const response = await fetch("http://127.0.0.1:5000/api/contact", {
+      const response = await fetch("https://carenova-backend-fblu.onrender.com/api/contact", {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
