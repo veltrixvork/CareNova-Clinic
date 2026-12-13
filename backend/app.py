@@ -106,7 +106,8 @@ def create_appointment():
             "appointment_id": appointment_id
         }), 201
 
-    except Exception:
+    except Exception as e:
+        app.logger.exception("Appointment database error")
         if 'connection' in locals():
             connection.rollback()
             connection.close()
